@@ -1,5 +1,5 @@
 // 日日記帳 service worker：離線可用，頁面採網路優先、資源採快取優先
-const CACHE = 'ririjizhang-v1';
+const CACHE = 'ririjizhang-v2';
 const ASSETS = ['./', './index.html', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
 

@@ -79,6 +79,9 @@ header{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .cat .pct{color:var(--muted);font-size:12px;width:3em;text-align:right}
 
 .example{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px;padding:10px 12px;border:1px dashed var(--accent);border-radius:10px;color:var(--muted)}
+.bk{border:1px solid var(--warn);border-radius:12px;padding:14px;color:var(--ink);background:var(--surface)}
+.bk p{margin:0 0 12px;font-size:17px;line-height:1.5}
+.bk .btn{flex:1}
 .example button{background:none;border:0;color:var(--accent);font-weight:700;white-space:nowrap}
 
 .filter{display:flex;align-items:center;justify-content:space-between;font-size:13px;color:var(--muted)}
@@ -168,6 +171,15 @@ header{display:flex;align-items:center;justify-content:space-between;gap:8px}
     </div>
   </section>
 
+  <div class="bk" id="dmgBox" role="alert" hidden>
+    <p id="dmgTxt"></p>
+    <div class="acts"><button class="btn primary" id="dmgSave">存下原檔</button><button class="btn" id="dmgOk">知道了</button></div>
+  </div>
+  <div class="bk" id="bkBox" hidden>
+    <p id="bkTxt"></p>
+    <div class="acts"><button class="btn primary" id="bkGo">現在備份</button><button class="btn" id="bkLater">明天再說</button></div>
+  </div>
+
   <div class="example" id="exBanner" hidden>
     <span>目前顯示的是範例資料</span>
     <button id="clearEx">清除範例</button>
@@ -237,7 +249,9 @@ header{display:flex;align-items:center;justify-content:space-between;gap:8px}
     </div>
     <div class="acts"><button class="btn primary" id="saveBudget">儲存預算</button></div>
     <span class="label">備份與還原</span>
-    <p class="hint">資料只存在這台裝置的瀏覽器裡。換手機或清除瀏覽資料前，請先複製備份，貼到記事本保存。</p>
+    <p class="hint">資料只存在這台裝置的瀏覽器裡。<span id="bkLast"></span></p>
+    <div class="acts"><button class="btn primary" id="bkFile">備份到檔案</button><button class="btn" id="pickBk">選擇備份檔還原</button></div>
+    <input type="file" id="bkInput" hidden>
     <textarea class="ta" id="io" aria-label="備份資料" placeholder="按「複製備份」產生資料，或貼上先前備份的內容後按「匯入」"></textarea>
     <div class="acts">
       <button class="btn" id="exportBtn">複製備份</button>
@@ -297,14 +311,20 @@ function sample(){
 }
 
 var state={items:[],budget:20000};
+// 帳本讀不出來時：原檔另存一份，不放範例資料、也不覆蓋；連另存都失敗就停止存檔
+var DMG=KEY+'.damaged',saveBlocked=false;
+function get(k){try{return localStorage.getItem(k)}catch(e){return null}}
+function put(k,v){try{localStorage.setItem(k,v);return true}catch(e){return false}}
 function load(){
-  try{
-    var raw=localStorage.getItem(KEY);
-    if(raw){var s=JSON.parse(raw); if(s&&Array.isArray(s.items)){state=s;return}}
-  }catch(e){}
-  state={items:sample(),budget:20000};
+  var raw;
+  try{raw=localStorage.getItem(KEY)}catch(e){state={items:[],budget:20000};saveBlocked=true;return}
+  if(!raw){state={items:sample(),budget:20000};return}
+  try{var s=JSON.parse(raw); if(s&&Array.isArray(s.items)){state=s;return}}catch(e){}
+  state={items:[],budget:20000};
+  if(put(get(DMG)?DMG+'.'+Date.now():DMG,raw)){try{localStorage.removeItem(DMG+'.ok')}catch(e){}}
+  else saveBlocked=true;
 }
-function save(){try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){}}
+function save(){if(saveBlocked)return;try{localStorage.setItem(KEY,JSON.stringify(state))}catch(e){}}
 
 function monthKey(y,m){return y+'-'+pad(m+1)}
 function itemsOf(y,m){var k=monthKey(y,m);return state.items.filter(function(i){return i.date.slice(0,7)===k})}
@@ -339,6 +359,7 @@ function render(){
   if(prev){var d=total-prev;dEl.textContent=(d>0?'+':d<0?'−':'')+fmt(Math.abs(d));dEl.style.color=d>0?'var(--warn)':'var(--accent)'}
   else{dEl.textContent='—';dEl.style.color=''}
 
+  renderBk();
   $('exBanner').hidden=!state.items.some(function(i){return i.ex});
 
   // category split
@@ -453,7 +474,7 @@ function aiPrompt(){
   '1. 每張實體單據一筆；同一筆消費的發票、明細、刷卡簽單只算一筆。照片裡沒有單據就回 {"receipts":[]}。\n'+
   '2. amount 是含稅、折扣後的實付總額。不要用收現、找零、稅額、未稅額、點數或單項金額。看不清楚就填 null，不可猜。\n'+
   '3. date 是交易日或繳費日。民國年加 1911（115 年＝2026 年）。發票上的「11-12月」是期別，不是日期。看不到日期填 null。\n'+
-  '4. category：food 餐飲（餐廳、飲料、食材、超商食品）；traffic 交通（加油、停車、車票、計程車）；utility 水電（水、電、瓦斯、電信、網路）；shop 購物（服飾、3C、網購）；home 居家（日用品、家具、房租、修繕）；med 醫療（診所、藥局）；fun 娛樂；other 其他。多種品項時選金額最高的類別。\n'+
+  '4. category：food 餐飲（餐廳、飲料店、超商食品）；traffic 交通（加油、停車、車票、計程車）；utility 水電（水、電、瓦斯、電信、網路）；shop 購物（量販店、超市、百貨、藥妝、服飾、3C、網購、日用品）；home 居家（家具、房租、修繕）；med 醫療（醫院、診所、藥局）；fun 娛樂；other 其他。先看店家類型，不要看哪個品項最貴：Costco 好市多、家樂福、全聯等量販店和超市的採買一律選 shop，買食物、保健品或藥品也一樣；例外是在那裡加油選 traffic、美食區用餐選 food、代繳水電費選 utility。\n'+
   '5. note 是「店名 主要品項」，20 字以內。不要寫入統編、載具、卡號、姓名、地址。\n'+
   '6. currency 用 ISO 代碼。未繳的帳單 status 填 unpaid；退貨、折讓或作廢填 refund。\n'+
   '7. 金額或日期模糊、被遮住、無法確定時，用 unsure 簡短說明；清楚就填 null。\n'+
@@ -518,6 +539,12 @@ function findDup(rec){
     return rec.amt>0&&i.amt===rec.amt&&i.date===rec.date;
   });
 }
+// 量販店、超市的採買一律算購物（加油、停車、代繳、美食區除外）
+var MARTS=/costco|好市多|家樂福|carrefour|全聯|大潤發|愛買|美廉社/i;
+function fixCat(cat,note){
+  if(!MARTS.test(note)||cat==='traffic'||cat==='utility')return cat;
+  return cat==='food'&&/美食|用餐|熱狗/.test(note)?cat:'shop';
+}
 function toCard(x){
   x=x||{};
   var now=new Date(),why=[];
@@ -527,6 +554,7 @@ function toCard(x){
   var cur=String(x.currency||'TWD').toUpperCase().replace(/[^A-Z]/g,'');if(cur==='NTD'||cur==='NT')cur='TWD';
   var inv=String(x.invoice||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
   var rec={amt:amt>0?amt:0,cat:Object.prototype.hasOwnProperty.call(CMAP,x.category)?x.category:'other',date:date||ymd(now),note:String(x.note||'').trim().slice(0,40)};
+  rec.cat=fixCat(rec.cat,rec.note);
   if(/^[A-Z]{2}\d{8}$/.test(inv))rec.inv=inv;
   if(x.status==='refund')why.push('這是退貨或作廢單據');
   if(x.status==='unpaid')why.push('這張帳單還沒繳費');
@@ -623,22 +651,58 @@ function copy(text,msg){
   try{navigator.clipboard.writeText(text).then(function(){toast(msg)},function(){ta.select();toast('請長按文字框選取後複製')})}
   catch(e){ta.select();toast('請長按文字框選取後複製')}
 }
-$('exportBtn').onclick=function(){copy(JSON.stringify({app:'日日記帳',v:1,budget:state.budget,items:state.items}),'備份已複製')};
+// 備份檔：優先用分享選單（iPhone 可存到「檔案」），不支援才下載
+function saveFile(name,text,done){
+  var file=null;try{file=new File([text],name,{type:'application/json'})}catch(e){}
+  function dl(){
+    try{var u=URL.createObjectURL(new Blob([text],{type:'application/json'})),a=document.createElement('a');
+      a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(u)},1500);
+      toast('已下載備份檔');if(done)done()}catch(e){toast('無法存檔，請改用「複製備份」')}
+  }
+  if(file&&navigator.share&&navigator.canShare&&navigator.canShare({files:[file]})){
+    navigator.share({files:[file]}).then(function(){toast('備份完成');if(done)done()},function(e){if(e&&e.name==='AbortError')toast('已取消，還沒有備份');else dl()});
+  }else dl();
+}
+function backupText(){return JSON.stringify({app:'日日記帳',v:1,budget:state.budget,items:state.items.filter(function(i){return !i.ex})})}
+function backupNow(){saveFile('日日記帳-'+ymd(new Date())+'.json',backupText(),function(){put(KEY+'.backup',String(Date.now()));renderBk()})}
+function renderBk(){
+  var last=+get(KEY+'.backup')||0,days=Math.floor((Date.now()-last)/864e5);
+  $('bkLast').textContent=!last?'還沒有備份過。':days<1?'上次備份：不到一天前。':'上次備份：'+days+' 天前。';
+  $('bkTxt').textContent=!last?'你的帳本還沒有備份過。手機壞了或換手機，資料就找不回來。':'已經 '+days+' 天沒有備份了。';
+  $('bkBox').hidden=!(!saveBlocked&&state.items.some(function(i){return !i.ex})&&(!last||days>=7)&&Date.now()>(+get(KEY+'.snooze')||0));
+  $('dmgBox').hidden=!(saveBlocked||(get(DMG)&&!get(DMG+'.ok')));
+  $('dmgTxt').textContent=saveBlocked?'舊帳本讀不出來，也沒辦法另存一份。為了不蓋掉它，現在記的帳不會存檔。請先存下原檔。':'舊帳本讀不出來。原檔已經另外保留，沒有刪除。請先存下原檔，再用備份檔還原。';
+}
+$('bkGo').onclick=$('bkFile').onclick=backupNow;
+$('bkLater').onclick=function(){var d=new Date();d.setHours(24,0,0,0);put(KEY+'.snooze',String(d.getTime()));$('bkBox').hidden=true};
+$('dmgSave').onclick=function(){saveFile('日日記帳-受損原檔.json',(saveBlocked?get(KEY):get(DMG))||'')};
+$('dmgOk').onclick=function(){put(DMG+'.ok','1');$('dmgBox').hidden=true};
+$('pickBk').onclick=function(){$('bkInput').click()};
+$('bkInput').onchange=function(){
+  var inp=this,f=inp.files&&inp.files[0];if(!f)return;
+  var rd=new FileReader();
+  rd.onload=function(){inp.value='';importText(String(rd.result))};
+  rd.onerror=function(){inp.value='';toast('讀不到這個檔案，請再選一次')};
+  rd.readAsText(f);
+};
+$('exportBtn').onclick=function(){copy(backupText(),'備份已複製')};
 $('csvBtn').onclick=function(){
   var rows=itemsOf(view.y,view.m).sort(function(a,b){return a.date<b.date?-1:1});
   var csv='日期,分類,金額,備註\n'+rows.map(function(i){return [i.date,(CMAP[i.cat]||CMAP.other).n,i.amt,'"'+(i.note||'').replace(/"/g,'""')+'"'].join(',')}).join('\n');
   copy(csv,view.m+1+' 月 CSV 已複製');
 };
-$('importBtn').onclick=function(){
+$('importBtn').onclick=function(){importText($('io').value)};
+function importText(t){
   try{
-    var d=JSON.parse($('io').value);
+    var d=JSON.parse(t);
     if(!d||!Array.isArray(d.items))throw 0;
+    state.items=state.items.filter(function(i){return !i.ex}); // 還原真實帳目時，一併清掉範例
     var ids={};state.items.forEach(function(i){ids[i.id]=1});
     var n=0;d.items.forEach(function(i){if(i&&i.id&&!ids[i.id]&&i.amt>0&&/^\d{4}-\d\d-\d\d$/.test(i.date)){state.items.push(i);n++}});
     if(d.budget)state.budget=d.budget;
     save();render();toast('匯入 '+n+' 筆');
-  }catch(e){toast('內容格式不對，請貼上「複製備份」產生的文字')}
-};
+  }catch(e){toast('這不是日日記帳的備份，沒有匯入')}
+}
 $('wipeBtn').onclick=function(){
   var b=this;
   if(!b.dataset.armed){b.dataset.armed='1';b.textContent='再按一次確認刪除全部';return}
